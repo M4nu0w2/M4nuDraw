@@ -1,13 +1,16 @@
 import { Server } from 'socket.io';
-import { ClientToServerEvents, ServerToClientEvents, Room, User, DrawData, RoundResult } from '@skribbl/shared';
+import { ClientToServerEvents, ServerToClientEvents, Room, User, DrawData, RoundResult } from '@m4nudraw/shared';
 
 const rooms = new Map<string, Room>();
 const socketToUserMap = new Map<string, { roomId: string; username: string }>();
-const roomTurnIndexMap = new Map<string, number>();
 const roomChoicesMap = new Map<string, string[]>();
 const roomDrawHistoryMap = new Map<string, DrawData[]>();
 const roomTimerMap = new Map<string, NodeJS.Timeout>();
 const roomTurnScoresMap = new Map<string, Map<string, number>>();
+const userSpamMap = new Map<string, { timestamps: number[]; warned: boolean }>();
+
+// Coda dei disegnatori per ogni stanza (contiene gli ID dei giocatori che devono ancora disegnare in questo round)
+const roomDrawQueueMap = new Map<string, string[]>();
 
 const WORD_PACKS: Record<string, string[]> = {
   generale: [
@@ -16,22 +19,35 @@ const WORD_PACKS: Record<string, string[]> = {
     'PESCE', 'PALLONE', 'LEONE', 'BOTTIGLIA', 'FINESTRA', 'SEDIA', 'OROLOGIO', 'MATITA', 'STREGA', 'DINOSAURO',
     'RUOTA PANORAMICA', 'TORRE EIFFEL', 'MONTAGNE RUSSE', 'SACCO A PELO', 'ISOLA DEL TESORO', 'PIRATA DEI CARAIBI',
     'CANE DA GUARDIA', 'GELATO AL CIOCCOLATO', 'SPAGHETTI AL POMODORO', 'CARTA IGIENICA', 'AEROPLANO', 'ARCOBALENO',
-    'SPAZIO APERTO', 'TORTA DI COMPLEANNO', 'SPAZZOLINO DA DENTI', 'FUOCHI D ARTIFICIO', 'VALIGIA DI CARTONE'
+    'SPAZIO APERTO', 'TORTA DI COMPLEANNO', 'SPAZZOLINO DA DENTI', 'FUOCHI D ARTIFICIO', 'VALIGIA DI CARTONE',
+    'OMBRELLO', 'CHIAVE', 'MARTELLO', 'FORBICI', 'LAMPADINA', 'CORONA', 'LETTO', 'DIVANO', 'SPECCHIO', 'PALLONCINO',
+    'DIAMANTE', 'SCUDO', 'SPADA', 'LUCCHETTO', 'PENNELLO', 'STIVALE', 'VULCANO', 'NUVOLA', 'FALÒ', 'FARO', 'MULINO A VENTO',
+    'BICICLETTA', 'ELICOTTERO', 'RAZZO SPAZIALE', 'SOTTOMARINO', 'TRATTORE', 'OCCHIALI', 'TENTACOLO', 'PIRAMIDE', 'BINOCOLO',
+    'PULMINO', 'PONTE', 'GRATTACIELO', 'MONTAGNA', 'DESERTO', 'FORESTA', 'FOGLIA', 'FUNGHI', 'STELLA CADENTE'
   ],
   animali: [
     'LEONE', 'GATTO', 'CANE', 'ELEFANTE', 'DELFINO', 'SERPENTE', 'AQUILA', 'ORSO', 'TARTARUGA', 'PANDA',
     'RANA', 'PINGUINO', 'SCIMMIA', 'TIGRE', 'GIRAFFA', 'BALENA', 'SQUALO', 'CORVO', 'FARFALLA', 'ZANZARA',
-    'LUPO', 'VOLPE', 'CONIGLIO', 'PIPISTRELLO', 'CAMMELLO', 'FOCA', 'LEOPARDO', 'PAPPAGALLO', 'IPPOPOTAMO'
+    'LUPO', 'VOLPE', 'CONIGLIO', 'PIPISTRELLO', 'CAMMELLO', 'FOCA', 'LEOPARDO', 'PAPPAGALLO', 'IPPOPOTAMO',
+    'RAGNO', 'PECORA', 'MUCCA', 'MAIALE', 'CAVALLO', 'GALLINA', 'PULCINO', 'GALLO', 'ANATRA', 'CIGNO', 'LUCERTOLA',
+    'COCCODRILLO', 'TOPO', 'CRICETO', 'SCOIATTOLO', 'CERVO', 'CANGURO', 'ZEBRA', 'RINOCERONTE', 'GORILLA',
+    'ORSO POLARE', 'STRUZZO', 'FENICOTTERO', 'GUFO', 'APE', 'FORMICA', 'BRUCO', 'LUMACA', 'GRANCHIO', 'POLPO', 'MEDUSA'
   ],
   cibo: [
     'PIZZA', 'PANE', 'GELATO', 'SPAGHETTI', 'HAMBURGER', 'SUSHI', 'MELA', 'BANANA', 'CIOCCOLATO', 'FORMAGGIO',
     'PATATINE', 'CAFFE', 'BIRRA', 'TORTA', 'POMODORO', 'GELATO AL CIOCCOLATO', 'LASAGNA', 'BISCOTTO', 'CROSTATINA',
-    'PANINO', 'INSALATA', 'ZUPPA', 'WURSTEL', 'COCA COLA', 'ARANCIA', 'FRAGOLA', 'LIMONE', 'PESCA', 'ANGURIA'
+    'PANINO', 'INSALATA', 'ZUPPA', 'WURSTEL', 'COCA COLA', 'ARANCIA', 'FRAGOLA', 'LIMONE', 'PESCA', 'ANGURIA',
+    'CAROTA', 'PATATA', 'BROCCOLO', 'MELANZANA', 'PEPERONE', 'CIPOLLA', 'AGLIO', 'UVA', 'CILIEGIA', 'ANANAS',
+    'PERA', 'RAMEN', 'TACO', 'HOT DOG', 'UOVO AL TEGAMINO', 'TOAST', 'CROISSANT', 'LECCALECCA', 'DONUT', 'MUFFIN',
+    'VINO', 'TÈ', 'POPCORN'
   ],
   geek: [
     'SUPER MARIO', 'MINECRAFT', 'PLAYSTATION', 'JOYSTICK', 'POKEMON', 'FORTNITE', 'ZELDA', 'TETRIS', 'PACMAN',
     'SPIDERMAN', 'BATMAN', 'MINIONS', 'SHREK', 'STEVE JOBS', 'HARRY POTTER', 'STAR WARS', 'DARTH VADER',
-    'SPACESHIP', 'ALIENO', 'ROBOT', 'TIKTOK', 'YOUTUBE', 'NETFLIX', 'SMARTPHONE', 'CYBERPUNK', 'MATRIX'
+    'SPACESHIP', 'ALIENO', 'ROBOT', 'TIKTOK', 'YOUTUBE', 'NETFLIX', 'SMARTPHONE', 'CYBERPUNK', 'MATRIX',
+    'SUPERMAN', 'IRON MAN', 'HULK', 'THOR', 'CAPTAIN AMERICA', 'WOLVERINE', 'JOKER', 'VOLDEMORT', 'TOPOLINO',
+    'HOMER SIMPSON', 'PIKACHU', 'CHARIZARD', 'POKEBALL', 'LUIGI', 'YOSHI', 'BOWSER', 'SONIC', 'LINK', 'CREEPER',
+    'MOUSE', 'TASTIERA', 'MONITOR', 'CUFFIE', 'CD', 'FLOPPY DISK', 'MICROCHIP', 'CHIAVETTA USB', 'UFO', 'SPADA LASER', 'VR HEADSET'
   ]
 };
 
@@ -55,7 +71,6 @@ const revealRandomHint = (room: Room, roomId: string, io: Server<ClientToServerE
     room.currentWordDisguised = disguised.join('');
     
     // Invia messaggio di sistema a tutti per annunciare l'indizio!
-    // Usiamo SYSTEM_WARNING in modo che si distingua in chat
     io.to(roomId).emit('chatMessage', 'SYSTEM_WARNING', `💡 Indizio svelato: la parola contiene la lettera "${word[randIndex]}" alla posizione ${randIndex + 1}! 🎯`);
   }
 };
@@ -100,7 +115,7 @@ const getRoundResults = (room: Room, roomId: string): RoundResult[] => {
 
 export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvents>) => {
   
-  const startNewTurn = (roomId: string, playerIndex: number) => {
+  const startNewTurn = (roomId: string) => {
     const room = rooms.get(roomId);
     if (!room || room.players.length === 0) return;
 
@@ -110,34 +125,63 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
       clearInterval(activeTimer);
     }
 
-    const maxRounds = room.maxRounds || 3;
-    const roundNumber = Math.floor(playerIndex / room.players.length) + 1;
+    let queue = roomDrawQueueMap.get(roomId) || [];
 
-    if (roundNumber > maxRounds) {
-      // La partita è finita!
-      room.status = 'FINISHED';
-      room.currentDrawerId = undefined;
-      room.currentWord = undefined;
-      room.currentWordDisguised = undefined;
-      room.wordChosen = false;
-      room.timerType = undefined;
-      room.timeLeft = undefined;
-      room.maxTime = undefined;
-      
-      // Ordina i giocatori per punteggio finale per comodità di visualizzazione
-      room.players.sort((a, b) => b.score - a.score);
-      
-      io.to(roomId).emit('roomState', room);
-      io.to(roomId).emit('chatMessage', 'SYSTEM', 'Partita terminata! Ecco la classifica finale!');
+    // Filtra la coda rimuovendo utenti non più presenti nella stanza
+    queue = queue.filter(id => room.players.some(p => p.id === id));
+
+    // Se la coda è vuota, significa che il round è finito!
+    if (queue.length === 0) {
+      const currentRound = room.currentRound || 1;
+      const maxRounds = room.maxRounds || 3;
+
+      if (currentRound >= maxRounds) {
+        // La partita è finita!
+        room.status = 'FINISHED';
+        room.currentDrawerId = undefined;
+        room.currentWord = undefined;
+        room.currentWordDisguised = undefined;
+        room.wordChosen = false;
+        room.timerType = undefined;
+        room.timeLeft = undefined;
+        room.maxTime = undefined;
+
+        roomDrawQueueMap.delete(roomId);
+        
+        // Ordina i giocatori per punteggio finale per comodità di visualizzazione
+        room.players.sort((a, b) => b.score - a.score);
+        
+        io.to(roomId).emit('roomState', room);
+        io.to(roomId).emit('chatMessage', 'SYSTEM', 'Partita terminata! Ecco la classifica finale!');
+        return;
+      } else {
+        // Passa al round successivo
+        room.currentRound = currentRound + 1;
+        // Inizializza nuovamente la coda dei disegnatori con i giocatori correnti
+        queue = room.players.map(p => p.id);
+        roomDrawQueueMap.set(roomId, queue);
+        io.to(roomId).emit('chatMessage', 'SYSTEM', `Inizio del Round ${room.currentRound}! 🎯`);
+      }
+    }
+
+    // Estrai il prossimo disegnatore
+    const nextDrawerId = queue.shift();
+    roomDrawQueueMap.set(roomId, queue);
+
+    if (!nextDrawerId) {
+      // Fallback
+      setTimeout(() => startNewTurn(roomId), 1000);
       return;
     }
 
-    room.currentRound = roundNumber;
+    const drawer = room.players.find(p => p.id === nextDrawerId);
+    if (!drawer) {
+      // Se il giocatore non è più nella stanza, passa al prossimo turno
+      startNewTurn(roomId);
+      return;
+    }
 
-    const index = playerIndex % room.players.length;
-    roomTurnIndexMap.set(roomId, index);
-
-    room.currentDrawerId = room.players[index].id;
+    room.currentDrawerId = nextDrawerId;
     room.wordChosen = false;
     room.currentWord = undefined;
     room.currentWordDisguised = undefined;
@@ -164,7 +208,7 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
     
     // Invia le 3 parole esclusivamente al disegnatore
     io.to(room.currentDrawerId).emit('wordChoices', choices);
-    io.to(roomId).emit('chatMessage', 'SYSTEM', `È il turno di disegnare di ${room.players[index].username}!`);
+    io.to(roomId).emit('chatMessage', 'SYSTEM', `È il turno di disegnare di ${drawer.username}!`);
 
     // Avvia il timer di 15 secondi per scegliere la parola
     const timerInterval = setInterval(() => {
@@ -234,9 +278,8 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
         const results = getRoundResults(currentRoom, roomId);
         io.to(roomId).emit('roundEnded', currentRoom.currentWord || '', results);
         
-        const currentIndex = roomTurnIndexMap.get(roomId) || 0;
         setTimeout(() => {
-          startNewTurn(roomId, currentIndex + 1);
+          startNewTurn(roomId);
         }, 5000);
       }
     }, 1000);
@@ -305,10 +348,14 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
           room.maxRounds = maxRounds || 3;
           room.currentRound = 1;
           room.wordCategory = category || 'generale';
+
+          // Inizializza la coda dei disegnatori con i giocatori correnti
+          roomDrawQueueMap.set(roomId, room.players.map(p => p.id));
+
           io.to(roomId).emit('gameStarted');
           io.to(roomId).emit('chatMessage', 'SYSTEM', `La partita sta per iniziare! Categoria: ${room.wordCategory.toUpperCase()}`);
           
-          startNewTurn(roomId, 0);
+          startNewTurn(roomId);
         }
       }
     });
@@ -331,6 +378,8 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
           room.maxTime = undefined;
           room.correctGuesserIds = [];
           
+          roomDrawQueueMap.delete(roomId);
+
           room.players.forEach(p => {
             p.score = 0;
           });
@@ -444,6 +493,27 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
       if (userInfo) {
         const { roomId, username } = userInfo;
         const room = rooms.get(roomId);
+
+        // --- SPAM PROTECTION RATE LIMITER ---
+        const now = Date.now();
+        if (!userSpamMap.has(socket.id)) {
+          userSpamMap.set(socket.id, { timestamps: [], warned: false });
+        }
+        const spamData = userSpamMap.get(socket.id)!;
+        spamData.timestamps = spamData.timestamps.filter(ts => now - ts < 3000);
+        spamData.timestamps.push(now);
+
+        if (spamData.timestamps.length > 5) {
+          if (!spamData.warned) {
+            spamData.warned = true;
+            socket.emit('chatMessage', 'SYSTEM_WARNING', '⚠️ SPAM RILEVATO: Non spammare in chat, o verrai kickato dalla lobby! ⚠️');
+            return;
+          } else {
+            io.to(roomId).emit('chatMessage', 'SYSTEM', `🚫 ${username} è stato kickato per spam in chat!`);
+            socket.disconnect(true);
+            return;
+          }
+        }
         
         if (room && room.status === 'PLAYING' && room.wordChosen && room.currentWord) {
           if (socket.id === room.currentDrawerId) {
@@ -451,8 +521,17 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
             return;
           }
 
-          // Se l'utente ha già indovinato, non gli permettiamo di indovinare di nuovo
-          if (room.correctGuesserIds?.includes(socket.id)) {
+          // Se l'utente ha già indovinato, i suoi messaggi sono visibili solo agli altri indovini e al disegnatore
+          const hasAlreadyGuessed = room.correctGuesserIds?.includes(socket.id);
+          if (hasAlreadyGuessed) {
+            room.players.forEach(p => {
+              const isGuesser = room.correctGuesserIds?.includes(p.id);
+              const isDrawer = p.id === room.currentDrawerId;
+              if (isGuesser || isDrawer) {
+                io.to(p.id).emit('chatMessage', `GUESSED_${socket.id}`, message);
+              }
+            });
+            console.log(`[Guesser Chat - ${roomId}] ${username}: ${message}`);
             return;
           }
 
@@ -511,9 +590,8 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
               const results = getRoundResults(room, roomId);
               io.to(roomId).emit('roundEnded', room.currentWord || '', results);
               
-              const currentIndex = roomTurnIndexMap.get(roomId) || 0;
               setTimeout(() => {
-                startNewTurn(roomId, currentIndex + 1);
+                startNewTurn(roomId);
               }, 5000);
             }
             return;
@@ -555,15 +633,14 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
             }
             roomTimerMap.delete(roomId);
             rooms.delete(roomId);
-            roomTurnIndexMap.delete(roomId);
             roomChoicesMap.delete(roomId);
             roomDrawHistoryMap.delete(roomId);
+            roomDrawQueueMap.delete(roomId);
             console.log(`Room ${roomId} deleted as it is empty`);
           } else {
             if (room.status === 'PLAYING' && room.currentDrawerId === socket.id) {
-              const nextIndex = roomTurnIndexMap.get(roomId) || 0;
               io.to(roomId).emit('chatMessage', 'SYSTEM', `Il disegnatore si è disconnesso. Cambio turno!`);
-              startNewTurn(roomId, nextIndex);
+              startNewTurn(roomId);
             } else {
               // Rimuovi dai corretti indovini se presente
               if (room.correctGuesserIds) {
@@ -574,9 +651,8 @@ export const setupSocket = (io: Server<ClientToServerEvents, ServerToClientEvent
           }
         }
         socketToUserMap.delete(socket.id);
+        userSpamMap.delete(socket.id);
       }
     });
   });
 };
-
-// Antigravity Wild Features Reload Hook
