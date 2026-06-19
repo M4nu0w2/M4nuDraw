@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Socket } from 'socket.io-client';
-import { ClientToServerEvents, ServerToClientEvents, DrawData } from '@skribbl/shared';
+import { ClientToServerEvents, ServerToClientEvents, DrawData } from '@m4nudraw/shared';
 import { Trash2, Edit2, Eraser, Undo } from 'lucide-react';
 import { soundManager } from '../utils/sound';
 
@@ -10,17 +10,31 @@ interface DrawingCanvasProps {
 }
 
 const COLORS = [
-  '#000000', // Nero
-  '#f87171', // Rosso
+  '#000000', // Nero Profondo
+  '#475569', // Grigio Scuro
+  '#94a3b8', // Grigio Medio
+  '#cbd5e1', // Grigio Chiaro
+  '#ffffff', // Bianco Puro
+  '#ef4444', // Rosso Vivace
+  '#dc2626', // Rosso Scuro
+  '#f43f5e', // Rosso Fragola
+  '#ff781f', // Arancio Fuoco
   '#fb923c', // Arancione
-  '#facc15', // Giallo
-  '#4ade80', // Verde
-  '#22d3ee', // Celeste
-  '#60a5fa', // Blu
-  '#c084fc', // Viola
+  '#facc15', // Giallo Oro
+  '#fef08a', // Giallo Chiaro
+  '#22c55e', // Verde Erba
+  '#10b981', // Smeraldo
+  '#86efac', // Menta
+  '#22d3ee', // Celeste Acqua
+  '#0ea5e9', // Azzurro Cielo
+  '#3b82f6', // Blu Regale
+  '#1d4ed8', // Blu Navy
+  '#6366f1', // Indaco
+  '#a855f7', // Viola Vivace
+  '#d946ef', // Magenta
   '#f472b6', // Rosa
-  '#78350f', // Marrone
-  '#ffffff'  // Bianco
+  '#78350f', // Marrone Terra
+  '#b45309'  // Marrone Mattone
 ];
 
 const BRUSH_SIZES = [
@@ -257,9 +271,9 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({ isDrawer, socket }
   };
 
   return (
-    <div className="w-full flex flex-col gap-4">
+    <div className="w-full flex flex-col gap-3">
       {/* Contenitore Canvas con aspect ratio fisso per garantire sincronia coordinate */}
-      <div className={`relative w-full aspect-[8/5] bg-white rounded-2xl border-2 border-slate-800 shadow-lg overflow-hidden group transition-all duration-300 ${shake ? 'animate-shake ring-4 ring-rose-500/40 border-rose-500 shadow-rose-500/10' : ''}`}>
+      <div className={`relative w-full max-h-[160px] sm:max-h-[190px] md:max-h-[220px] lg:max-h-[240px] xl:max-h-[280px] aspect-[8/5] bg-white rounded-2xl border-2 border-slate-800 shadow-lg overflow-hidden group transition-all duration-300 mx-auto ${shake ? 'animate-shake ring-4 ring-rose-500/40 border-rose-500 shadow-rose-500/10' : ''}`}>
         <canvas
           ref={canvasRef}
           width={800}
@@ -281,7 +295,7 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({ isDrawer, socket }
 
       {/* Pannello Strumenti (Solo per il Disegnatore) */}
       {isDrawer && (
-        <div className="p-4 backdrop-blur-md bg-slate-900/60 border border-slate-800 rounded-2xl flex flex-wrap items-center justify-between gap-4">
+        <div className="p-3 backdrop-blur-md bg-slate-900/60 border border-slate-800 rounded-2xl flex flex-wrap items-center justify-between gap-3">
           
           {/* Toggles Strumenti (Penna / Gomma) */}
           <div className="flex items-center gap-2">
@@ -380,12 +394,12 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({ isDrawer, socket }
           </div>
 
           {/* Selettore Spessore Pennello */}
-          <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-850/60 p-1 rounded-xl">
+          <div className="flex items-center gap-1 bg-slate-950 border border-slate-850/60 p-1 rounded-xl">
             {BRUSH_SIZES.map((b) => (
               <button
                 key={b.size}
                 onClick={() => setSize(b.size)}
-                className={`px-3 py-1 text-[10px] font-bold rounded-lg transition-all duration-150 ${
+                className={`px-2.5 py-1 text-[10px] font-bold rounded-lg transition-all duration-150 ${
                   size === b.size
                     ? 'bg-slate-800 text-slate-100'
                     : 'text-slate-500 hover:text-slate-350'
@@ -397,7 +411,7 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({ isDrawer, socket }
           </div>
 
           {/* Tavolozza Colori */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1 max-w-full sm:max-w-xs md:max-w-sm lg:max-w-[250px] xl:max-w-[280px] justify-center sm:justify-start">
             {COLORS.map((c) => (
               <button
                 key={c}
@@ -407,10 +421,10 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({ isDrawer, socket }
                   setIsRainbow(false);
                 }}
                 style={{ backgroundColor: c }}
-                className={`w-6 h-6 rounded-full border transition-all duration-150 transform hover:scale-115 active:scale-90 ${
+                className={`w-[18px] h-[18px] rounded-full border transition-all duration-150 transform hover:scale-115 active:scale-90 ${
                   color === c && tool === 'pen' && !isRainbow
                     ? 'border-blue-400 ring-2 ring-blue-500/30 scale-110'
-                    : 'border-slate-800 hover:border-slate-600'
+                    : 'border-slate-800 hover:border-slate-650'
                 }`}
                 title={c}
               />
