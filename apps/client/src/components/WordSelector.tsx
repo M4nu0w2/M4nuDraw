@@ -4,14 +4,23 @@ import { Pencil } from 'lucide-react';
 interface WordSelectorProps {
   words: string[];
   onSelectWord: (word: string) => void;
+  timeLeft?: number;
 }
 
-export const WordSelector: React.FC<WordSelectorProps> = ({ words, onSelectWord }) => {
+export const WordSelector: React.FC<WordSelectorProps> = ({ words, onSelectWord, timeLeft }) => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
       <div className="relative w-full max-w-lg backdrop-blur-xl bg-slate-900/80 border border-slate-800 shadow-2xl rounded-3xl p-8 text-center flex flex-col items-center">
         {/* Animated header glow */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 rounded-full blur-[2px]"></div>
+
+        {/* Timer display inside the modal */}
+        {timeLeft !== undefined && (
+          <div className="absolute top-4 right-6 bg-slate-950/80 px-3 py-1.5 rounded-xl border border-slate-800 text-xs font-mono text-purple-400 font-bold flex items-center gap-1.5 shadow-md select-none animate-pulse">
+            <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />
+            Tempo: {timeLeft}s
+          </div>
+        )}
 
         <div className="p-3 bg-blue-500/10 text-blue-400 rounded-2xl border border-blue-500/20 mb-4 animate-bounce">
           <Pencil size={28} />
